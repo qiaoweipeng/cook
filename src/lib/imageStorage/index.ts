@@ -94,6 +94,25 @@ export async function deleteImage(value: string): Promise<void> {
 }
 
 /**
+ * 补偿式删图：用于「数据库记录已删除/已替换」之后清理旧图。
+ *
+ * 这里不能因为删图失败就回滚数据 —— 数据是事实源，孤儿文件只是浪费存储，
+ * 而回滚会让「用户刚删的菜又冒出来」。失败只告警，由定期巡检脚本兜底清理。
+ * 返回 true 表示确实删了，false 表示无需删（无图/外链/dataURL）或删除失败。
+ */
+export async function deleteImageQuietly(value?: string | null): Promise<boolean> {
+  const key = parseImageKey(value);
+  if (!key) return false;
+  try {
+    await active.remove(key);
+    return true;
+  } catch (e) {
+    console.warn('[imageStorage] 旧图清理失败，可能残留孤儿文件：', key, e);
+    return false;
+  }
+}
+
+/**
  * 判断一张图的存储来源，供 UI 显示来源标签。
  *
  * 返回：

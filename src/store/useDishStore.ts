@@ -12,6 +12,7 @@ import { isCloudEnabled, pgSelect } from '@/lib/supabase';
 import { cloudDelete, cloudList, cloudSet } from '@/lib/cloudSync';
 import { checkDishUsage } from '@/lib/usage';
 import { logOp } from '@/lib/opLog';
+import { deleteImageQuietly } from '@/lib/imageStorage';
 import { idbStorage, whenHydrated } from '@/lib/persistStorage';
 import { useAuthStore } from './useAuthStore';
 
@@ -182,6 +183,10 @@ export const useDishStore = create<DishState>()(
         const next = { ...old, ...cleaned };
         set((s) => ({ items: s.items.map((it) => (it.id === id ? next : it)) }));
         await writeCloud(next);
+        // 换了封面 → 旧图必须跟着删，否则桶里会攒下永远没人引用的孤儿图
+        if (cleaned.coverImage !== undefined && old.coverImage && old.coverImage !== next.coverImage) {
+          await deleteImageQuietly(old.coverImage);
+        }
         logOp('编辑菜品', old.name);
       },
 
@@ -206,6 +211,8 @@ export const useDishStore = create<DishState>()(
         // 删的是种子菜 → 记一笔，人工播种时跳过（必须在云端删除成功后再记，
         // 否则删除失败回滚后，dismissed 记录会让未来播种跳过这道其实还在的菜）
         if (seedDishes.some((d) => d.id === id)) dismissSeed(DISMISSED_DISHES_KEY, id);
+        // 数据删成功后才删图：宁可短暂残留，也不能图删了数据还在
+        await deleteImageQuietly(old?.coverImage);
         logOp('删除菜品', old?.name ?? id);
       },
 
@@ -222,7 +229,10 @@ export const useDishStore = create<DishState>()(
         const seedIds = new Set(seedDishes.map((d) => d.id));
         // 删除非种子的菜品
         for (const it of items) {
-          if (!seedIds.has(it.id)) await cloudDelete('dishes', it.id);
+          if (!seedIds.has(it.id)) {
+            await cloudDelete('dishes', it.id);
+            await deleteImageQuietly(it.coverImage);
+          }
         }
         // 主动重置 = 想要完整种子，把「已删除」记录清掉，否则下次 load 会跳过这几道
         clearDismissed(DISMISSED_DISHES_KEY);
@@ -249,9 +259,13 @@ export const useDishStore = create<DishState>()(
       overwriteDishFromSeed: async (id) => {
         const seed = seedDishes.find((d) => d.id === id);
         if (!seed) throw new Error('种子里没有这道菜');
+        const old = get().items.find((it) => it.id === id);
         await writeCloud({ ...seed });
         // 本地同步替换（浅拷贝，避免后续 mutate 污染种子常量）
         set((s) => ({ items: s.items.map((it) => (it.id === id ? { ...seed } : it)) }));
+        if (old?.coverImage && old.coverImage !== seed.coverImage) {
+          await deleteImageQuietly(old.coverImage);
+        }
         logOp('种子覆盖', seed.name);
       },
     }),

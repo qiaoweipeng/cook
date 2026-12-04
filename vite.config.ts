@@ -81,7 +81,12 @@ export default defineConfig({
         // JS 不再进预缓存清单：sw 的 fetch 处理已经会在首次访问时把成功的 JS 顺手缓存，
         // 而预缓存 28 个文件近 4MB 会在新版本发布后和页面本身抢带宽，
         // 弱网下就是「一直转圈打不开」的直接原因。
-        globPatterns: ['**/*.{css,html,ico,png,svg,webmanifest}'],
+        //
+        // 大图标（512/1024）必须排除：它们是给「添加到主屏幕」时系统用的，
+        // 离线启动根本不需要。加起来 600KB，一旦进预缓存，
+        // SW 首次安装就会和首页的懒加载 chunk / 图片抢带宽，
+        // 表现就是「首页要等半天，等提示『已可离线使用』才全部出来」。
+        globPatterns: ['**/*.{css,html,ico,svg,webmanifest}'],
         // 主 bundle 已超 2MB（antd 全家桶），workbox 默认单文件预缓存上限 2 MiB 会直接让构建失败。
         // 内网/家用场景首次加载慢一点可接受，先把上限放宽到 4 MiB；
         // 以后真要优化，应该走代码分割（manualChunks/动态导入）而不是继续放宽这里。

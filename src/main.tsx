@@ -16,6 +16,7 @@ import './index.css';
 clearLegacyLocalCache();
 // 禁掉双指缩放（主要针对 iOS Safari，它不认 viewport 的 user-scalable）
 disablePinchZoom();
+
 // 触屏设备（手机 / 接了外接键盘的 iPad）拦掉 F2、F12、Ctrl+Shift+I 这类调试入口。
 // PC 端不拦：那边本来就要开控制台排查问题。
 if (window.matchMedia('(pointer: coarse)').matches) {

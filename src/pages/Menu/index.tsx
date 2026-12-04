@@ -171,14 +171,20 @@ export default function Menu() {
   const stickyModeRef = useRef(false);
   const stickyBarRef = useRef<HTMLDivElement>(null);
   const stickyBarHeightRef = useRef(0);
+  /*
+    正在还原滚动位置。还原期间的 scrollTo 不是用户操作：
+    不能触发「向下滚收起顶栏」，也不能让归位逻辑把栏藏起来。
+  */
+  const restoringRef = useRef(false);
 
   const enterStickyMode = () => {
     if (stickyModeRef.current) return;
     stickyModeRef.current = true;
     setBarTransition(false);
     setStickyMode(true);
-    // 栏此时已经被顶出视口，保持收起，避免切吸顶后突然弹回顶部
-    setHideStickyBar(true);
+    // 栏此时已经被顶出视口，保持收起，避免切吸顶后突然弹回顶部；
+    // 但如果是在还原位置，用户预期是「回到刚才看到的地方」，栏要露出来
+    setHideStickyBar(!restoringRef.current);
     // 两帧后再开过渡，供之后的收起/滑回使用
     requestAnimationFrame(() => requestAnimationFrame(() => setBarTransition(true)));
   };
@@ -224,7 +230,8 @@ export default function Menu() {
         // 回到最顶端时始终露出
         if (y <= 40) {
           setHideStickyBar((prev) => (prev ? false : prev));
-        } else if (Math.abs(delta) > 6) {
+        } else if (!restoringRef.current && Math.abs(delta) > 6) {
+          // 恢复位置期间不按方向收起顶栏，否则还原时的滚动会被误判成「用户下滑」
           // 6px 阈值过滤掉触控板的细微抖动
           const next = delta > 0;
           setHideStickyBar((prev) => (prev === next ? prev : next));
@@ -400,22 +407,58 @@ export default function Menu() {
   useLayoutEffect(() => {
     const target = peekScrollRestore('/menu');
     if (target == null) return;
+
+    /*
+      恢复点还没超过顶栏高度时，恢复出来只有一个被裁掉一半的顶栏
+      （搜索框贴着甚至压到状态栏下面），不如直接回顶。
+      高度还没量到时按 80px 估一个：宁可回顶，也不要把页面停在
+      「刚好把搜索框顶出屏幕」的那个位置上。
+    */
+    const barHeight = stickyBarHeightRef.current || 80;
+    if (target <= barHeight) {
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    restoringRef.current = true;
     let tries = 0;
     let raf = 0;
+    const finish = () => {
+      // 还原结束：解除屏蔽，下一帧确保顶栏可见（scroll 事件可能刚把它收起）
+      restoringRef.current = false;
+      setHideStickyBar(false);
+    };
     const step = () => {
-      if (Math.abs(window.scrollY - target) <= 4) return; // 已到位
-      if (tries++ >= 60) return; // 兜底：数据变短等情况下不至于无限循环
+      if (Math.abs(window.scrollY - target) <= 4) {
+        finish();
+        return; // 已到位
+      }
+      // 兜底：数据变短、筛选变了导致目标位置根本不存在 → 回顶，
+      // 而不是停在浏览器夹出来的半截位置上（顶边会跑到 0 上面去）
+      if (tries++ >= 60) {
+        window.scrollTo(0, 0);
+        finish();
+        return;
+      }
       const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
       if (maxScroll >= target) {
         window.scrollTo(0, target);
       } else if (displayCountRef.current < totalRef.current) {
         // 高度还不够：先多放几批出来，下一帧再试
         setDisplayCount((c) => Math.min(c + PAGE_SIZE, totalRef.current));
+      } else {
+        // 已经全部渲染完还是不够高，目标位置不存在了
+        window.scrollTo(0, 0);
+        finish();
+        return;
       }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      restoringRef.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

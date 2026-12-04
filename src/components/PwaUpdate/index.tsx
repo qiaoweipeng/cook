@@ -51,10 +51,23 @@ export default function PwaUpdate() {
 
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
 
-    // updateViaCache: 'none' 让 sw.js 绕过 iOS / 浏览器 HTTP 缓存，避免一直读旧 SW
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
-      .catch((e) => console.error('[pwa] Service Worker 注册失败', e));
+    /*
+      注册延后到「首屏稳定后」：SW 安装要下载预缓存清单，
+      哪怕清单已经瘦身，抢在首屏前面也会和懒加载 chunk / 图片争连接。
+      晚 3 秒装不影响任何功能（离线能力、推送、版本检测都还在）。
+    */
+    const registerSW = () => {
+      // updateViaCache: 'none' 让 sw.js 绕过 iOS / 浏览器 HTTP 缓存，避免一直读旧 SW
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .catch((e) => console.error('[pwa] Service Worker 注册失败', e));
+    };
+    let registerTimer: number | undefined;
+    const scheduleRegister = () => {
+      registerTimer = window.setTimeout(registerSW, 3000);
+    };
+    if (document.readyState === 'complete') scheduleRegister();
+    else window.addEventListener('load', scheduleRegister, { once: true });
 
     document.addEventListener('visibilitychange', checkUpdate);
     window.addEventListener('pageshow', checkUpdate);
@@ -62,6 +75,8 @@ export default function PwaUpdate() {
     checkUpdate();
 
     return () => {
+      window.clearTimeout(registerTimer);
+      window.removeEventListener('load', scheduleRegister);
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       document.removeEventListener('visibilitychange', checkUpdate);
       window.removeEventListener('pageshow', checkUpdate);

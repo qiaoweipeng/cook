@@ -58,10 +58,14 @@ sw.addEventListener('install', (event) => {
 
           逐个 add 并 catch 掉单项失败，预缓存少一两个文件顶多是那张图离线时没有，
           不至于把整个 PWA 的离线能力和推送订阅一起搞挂。
+
+          同样也不能用 Promise.all 并发 add：并发会占满浏览器到同一域名的连接数，
+          首页正在下载的懒加载 chunk / 图片全部排队，弱网下表现为
+          「页面迟迟不出来，等 SW 装完才一次性渲染」。串行下载让它只占一条连接。
         */
-        await Promise.all(
-          manifest.map((e) => cache.add(e.url).catch(() => undefined))
-        );
+        for (const e of manifest) {
+          await cache.add(e.url).catch(() => undefined);
+        }
       } catch (e) {
         console.error('[sw] 预缓存失败', e);
       }

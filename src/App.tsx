@@ -92,10 +92,43 @@ function IndexRedirect() {
   return <Navigate to={isAdmin ? '/admin/home' : '/menu'} replace />;
 }
 
-/** 内容区级懒加载占位：只覆盖页面内容，不闪顶部导航 / TabBar */
-function PageSuspense({ children }: { children: React.ReactNode }) {
+/** 首页骨架：页面 chunk 还没下载完时先占住版面，比居中转圈更接近最终形态 */
+function HomeSkeleton() {
   return (
-    <Suspense fallback={<div style={{ padding: 96, textAlign: 'center' }}><Spin /></div>}>
+    <div style={{ padding: '16px 12px' }}>
+      <div style={{ height: 56, borderRadius: 12, background: '#EFE9E0', marginBottom: 16 }} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} style={{ borderRadius: 12, overflow: 'hidden', background: '#fff' }}>
+            <div style={{ paddingTop: '66%', background: '#F2EDE5' }} />
+            <div style={{ padding: 10 }}>
+              <div style={{ height: 12, width: '62%', borderRadius: 6, background: '#EFE9E0' }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 内容区级懒加载占位：只覆盖页面内容，不闪顶部导航 / TabBar */
+function PageSuspense({
+  children,
+  fallback,
+}: {
+  children: React.ReactNode;
+  fallback?: React.ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        fallback ?? (
+          <div style={{ padding: 96, textAlign: 'center' }}>
+            <Spin />
+          </div>
+        )
+      }
+    >
       {children}
     </Suspense>
   );
@@ -182,6 +215,9 @@ function ScrollToTop() {
   // scroll 事件，如果用旧闭包里的 pathname，就会把上一条很长列表的正确位置覆盖成 0。
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
+  // 导航后强制归零产生的那次 scroll 事件不是用户滚动，不能拿它覆盖已存的位置，
+  // 否则「返回列表」记录的目标值会被自己写成 0。
+  const ignoreSaveUntilRef = useRef(0);
 
   // 关掉浏览器自带的恢复，避免它和下面的手动恢复打架（刷新时也统一回到顶部）
   useEffect(() => {
@@ -195,6 +231,10 @@ function ScrollToTop() {
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(() => {
+        if (performance.now() < ignoreSaveUntilRef.current) {
+          ticking = false;
+          return;
+        }
         savePageScroll(pathnameRef.current, window.scrollY);
         ticking = false;
       });
@@ -214,20 +254,42 @@ function ScrollToTop() {
     const shouldRestore = isBackToList || navigationType === 'POP';
     const y = shouldRestore ? getPageScroll(pathname) ?? 0 : 0;
 
-    // 返回类导航：交给目标页面自己还原（列表页要边补渲染边滚，这里盲目滚会被截断，
-    // 表现就是停在底部 loading 上）。这里只负责把目标位置告诉它。
+    // 返回类导航：目标位置交给目标页面自己还原（列表页要边补渲染边滚，
+    // 这里盲目滚会被截断，表现就是停在底部 loading 上）。
     if (shouldRestore) {
       if (y > 0) {
         markScrollRestore(pathname, y);
       } else {
         clearScrollRestore();
       }
-      return;
+    } else {
+      clearScrollRestore();
     }
 
-    // 其余情况（切 Tab、点卡片进入）→ 回到顶部
-    clearScrollRestore();
+    /*
+      不论哪种导航，都先把窗口拉回顶端。
+      - 普通跳转本来就要回顶；
+      - 返回类导航也必须回顶：否则新页面会继承上一页的滚动值 ——
+        上一页高、这一页矮时浏览器还会把值夹到半截（比如 10px），
+        表现就是「页面顶边跑到 0 上面去」，顶部标题/搜索框被裁掉。
+      目标页拿到 mark 后会自己再滚到目标位置，这里先归零不会影响它。
+    */
+    ignoreSaveUntilRef.current = performance.now() + 300;
     window.scrollTo(0, 0);
+    /*
+      iOS 有个常见现象：首帧布局完成后才把上一页的滚动位置「补」回来，
+      导致窗口停在几十像素处 —— 页面顶部标题/搜索框正好被裁掉一条，
+      手往下拉能看到、松手又弹回去。
+      非还原导航再补一帧归零；还原导航交给目标页面自己定位，不能在这里抢。
+    */
+    if (!shouldRestore) {
+      requestAnimationFrame(() => {
+        if (window.scrollY > 0 && window.scrollY < 200) {
+          ignoreSaveUntilRef.current = performance.now() + 200;
+          window.scrollTo(0, 0);
+        }
+      });
+    }
   }, [pathname, navigationType]);
 
   return null;
@@ -324,7 +386,7 @@ export default function App() {
           }
         >
           <Route path="/" element={<IndexRedirect />} />
-          <Route path="/menu" element={<PageSuspense><Menu /></PageSuspense>} />
+          <Route path="/menu" element={<PageSuspense fallback={<HomeSkeleton />}><Menu /></PageSuspense>} />
           <Route path="/menu/:id" element={<PageSuspense><DishDetail /></PageSuspense>} />
           <Route path="/search" element={<PageSuspense><Search /></PageSuspense>} />
           <Route path="/favorites" element={<PageSuspense><Favorites /></PageSuspense>} />

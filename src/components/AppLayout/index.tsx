@@ -305,18 +305,20 @@ export default function AppLayout() {
 
       <Content
         style={{
-          // 菜品详情页在移动端做成通栏（封面铺满），不要左右留白
-          padding: mobileLayout
-            ? isDishDetail
-              ? '16px 0'
-              : '16px 12px'
-            : '24px 24px 48px',
-          // iOS PWA 下状态栏是透明的，内容从屏幕最顶端开始画，
-          // 这里给状态栏让出高度，否则各页面顶部会被它压住。
-          // env(safe-area-inset-top) 在 Android 和普通浏览器里是 0，所以不会影响那边的布局。
-          paddingTop: isMobile ? 'calc(16px + env(safe-area-inset-top))' : undefined,
-          // 给底部导航留出空间（约 50px 导航 + 安全区）
-          paddingBottom: showMobileNav ? 'calc(64px + env(safe-area-inset-bottom))' : undefined,
+          /*
+            注意：这里不能用 padding 简写。
+            React 更新内联样式时只改「值变了」的属性：详情页把 padding 改成 '16px 0'
+            会顺带把 padding-top 重置成 16，而 paddingTop 的字符串没变、React 跳过不重设，
+            返回列表页后就永久少了安全区（顶栏被顶出 62px）。所以四个方向全用长写。
+          */
+          paddingTop: isMobile ? 'calc(16px + env(safe-area-inset-top))' : 24,
+          paddingRight: mobileLayout ? (isDishDetail ? 0 : 12) : 24,
+          paddingBottom: showMobileNav
+            ? 'calc(64px + env(safe-area-inset-bottom))'
+            : mobileLayout
+              ? 16
+              : 48,
+          paddingLeft: mobileLayout ? (isDishDetail ? 0 : 12) : 24,
           maxWidth: mobileLayout ? '100%' : 1200,
           margin: '0 auto',
           width: '100%',

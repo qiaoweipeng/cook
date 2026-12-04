@@ -12,6 +12,7 @@ import { isCloudEnabled } from '@/lib/supabase';
 import { cloudDelete, cloudList, cloudSet, saveIngredientsBulk, deleteIngredientsBulk } from '@/lib/cloudSync';
 import { checkIngredientUsage } from '@/lib/usage';
 import { logOp } from '@/lib/opLog';
+import { deleteImageQuietly } from '@/lib/imageStorage';
 import { idbStorage, whenHydrated } from '@/lib/persistStorage';
 import { useAuthStore } from './useAuthStore';
 
@@ -124,6 +125,10 @@ export const useIngredientStore = create<IngredientState>()(
         const next = { ...old, ...patch };
         set((s) => ({ items: s.items.map((it) => (it.id === id ? next : it)) }));
         await writeCloud(next, throwOnError);
+        // 换了图 → 旧图跟着删，避免桶里留下没有数据引用的孤儿图
+        if (patch.image !== undefined && old.image && old.image !== next.image) {
+          await deleteImageQuietly(old.image);
+        }
         logOp('编辑食材', old.name);
       },
 
@@ -131,41 +136,62 @@ export const useIngredientStore = create<IngredientState>()(
         const usage = await checkIngredientUsage(id);
         if (!usage.ok) throw new Error(usage.reason ?? '该食材被引用，无法删除');
         const old = get().items.find((it) => it.id === id);
+        set((s) => ({ items: s.items.filter((it) => it.id !== id) }));
+        try {
+          // 云端删除失败必须回滚，否则会出现「界面删了、刷新又回来」
+          await cloudDelete('ingredients', id, { throwOnError: true });
+        } catch (e) {
+          if (old) set((s) => ({ items: [...s.items, old] }));
+          throw e;
+        }
+        // 数据删成功后才删图；图片残留比数据残留安全
+        await deleteImageQuietly(old?.image);
         // 删的是种子食材 → 记一笔，以后补种子时跳过，不然会复活
         if (seedIngredients.some((x) => x.id === id)) {
           dismissSeed(DISMISSED_INGREDIENTS_KEY, id);
         }
-        set((s) => ({ items: s.items.filter((it) => it.id !== id) }));
-        await cloudDelete('ingredients', id);
         logOp('删除食材', old?.name ?? id);
       },
 
       removeAll: async () => {
         const items = get().items;
-        for (const it of items) await cloudDelete('ingredients', it.id);
+        for (const it of items) {
+          await cloudDelete('ingredients', it.id);
+          await deleteImageQuietly(it.image);
+        }
         set({ items: [] });
         logOp('清空食材库', '', `共 ${items.length} 项`);
       },
 
       replaceAll: async (ings) => {
         const old = get().items;
-        const goneIds = old.filter((it) => !ings.some((x) => x.id === it.id)).map((it) => it.id);
+        const gone = old.filter((it) => !ings.some((x) => x.id === it.id));
         /*
           顺序很关键：先 upsert 新数据，再删旧数据。
           反过来（先删后写）一旦中途失败，就会「旧的全删了、新的没写进去」= 库直接空掉。
           现在最坏情况只是多剩几条旧数据，不会丢东西。
         */
         await saveIngredientsBulk(ings);
-        await deleteIngredientsBulk(goneIds);
+        await deleteIngredientsBulk(gone.map((it) => it.id));
+        // 旧数据确认删除后再清图（同一个 key 若被新数据复用则跳过）
+        const stillUsed = new Set(ings.map((x) => x.image).filter(Boolean));
+        for (const it of gone) {
+          if (it.image && !stillUsed.has(it.image)) await deleteImageQuietly(it.image);
+        }
         set({ items: ings });
-        logOp('导入食材（替换模式）', '', `共 ${ings.length} 项，清理旧数据 ${goneIds.length} 项`);
+        logOp('导入食材（替换模式）', '', `共 ${ings.length} 项，清理旧数据 ${gone.length} 项`);
       },
 
       bulkMerge: async (ings) => {
         if (ings.length === 0) return;
         const map = new Map<string, Ingredient>();
         for (const it of get().items) map.set(it.id, it);
-        for (const it of ings) map.set(it.id, it);
+        const replaced = new Map<string, string>(); // id -> 旧图
+        for (const it of ings) {
+          const before = map.get(it.id);
+          if (before?.image && before.image !== it.image) replaced.set(it.id, before.image);
+          map.set(it.id, it);
+        }
         const merged = Array.from(map.values());
         /*
           先等云端批量写完再落本地。
@@ -173,6 +199,10 @@ export const useIngredientStore = create<IngredientState>()(
           失败还静默 —— 本地看着导进去了，一刷新云端还是老数据。
         */
         await saveIngredientsBulk(ings);
+        const stillUsed = new Set(merged.map((x) => x.image).filter(Boolean));
+        for (const oldImg of replaced.values()) {
+          if (!stillUsed.has(oldImg)) await deleteImageQuietly(oldImg);
+        }
         set({ items: merged });
         logOp('导入食材（合并模式）', '', `共 ${ings.length} 项`);
       },
@@ -181,7 +211,10 @@ export const useIngredientStore = create<IngredientState>()(
         const items = get().items;
         const seedIds = new Set(seedIngredients.map((d) => d.id));
         for (const it of items) {
-          if (!seedIds.has(it.id)) await cloudDelete('ingredients', it.id);
+          if (!seedIds.has(it.id)) {
+            await cloudDelete('ingredients', it.id);
+            await deleteImageQuietly(it.image);
+          }
         }
         // 主动重置 = 想要完整种子，把「已删除」记录清掉
         clearDismissed(DISMISSED_INGREDIENTS_KEY);
@@ -200,8 +233,14 @@ export const useIngredientStore = create<IngredientState>()(
       },
 
       overwriteFromSeed: async () => {
+        const before = get().items;
         // 整体覆盖：85 条种子逐条 upsert，云端旧单价 / 旧单位一并换成新结构
         for (const ing of seedIngredients) await writeCloud(ing, true);
+        // 覆盖后不再被引用的旧图一并清理
+        const stillUsed = new Set(seedIngredients.map((x) => x.image).filter(Boolean));
+        for (const it of before) {
+          if (it.image && !stillUsed.has(it.image)) await deleteImageQuietly(it.image);
+        }
         set({ items: seedIngredients });
         logOp('用种子覆盖食材', '', `共 ${seedIngredients.length} 项`);
       },

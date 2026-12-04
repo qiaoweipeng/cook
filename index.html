@@ -17,11 +17,12 @@
     <meta name="theme-color" content="#f7e2d5" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!--
-      black-translucent：状态栏变成透明的，网页内容从屏幕最顶端（0,0）开始绘制，
-      状态栏浮在内容上面。这样屏幕上那一小条区域显示的就不是系统白块，
-      而是我们自己的渐变，和首页顶部连成一片。
-      代价是内容会上移，所以各页面要用 env(safe-area-inset-top) 避开（见 AppLayout 与各页面）。
-      注意只对「添加到主屏幕」后的 standalone 模式生效，用 Safari 打开时不生效。
+      black-translucent：状态栏透明，网页从屏幕最顶端绘制，顶部渐变能和状态栏连成一片。
+
+      之前「所有页面顶部被遮住」的原因不是这个设置本身，
+      而是 index.css 里额外铺的那层 fixed 米白衬底（body::before）：
+      它盖在内容之上，页面一滚动内容就钻进那条带子里被挡住。
+      那层已经删掉，状态栏区域现在由页面自己的背景填满，无需再铺任何遮罩。
     -->
     <meta
       name="apple-mobile-web-app-status-bar-style"
