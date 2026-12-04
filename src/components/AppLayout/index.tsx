@@ -311,7 +311,7 @@ export default function AppLayout() {
             会顺带把 padding-top 重置成 16，而 paddingTop 的字符串没变、React 跳过不重设，
             返回列表页后就永久少了安全区（顶栏被顶出 62px）。所以四个方向全用长写。
           */
-          paddingTop: isMobile ? 'calc(16px + env(safe-area-inset-top))' : 24,
+          paddingTop: isMobile ? 'calc(16px + var(--safe-top))' : 24,
           paddingRight: mobileLayout ? (isDishDetail ? 0 : 12) : 24,
           paddingBottom: showMobileNav
             ? 'calc(64px + env(safe-area-inset-bottom))'

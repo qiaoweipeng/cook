@@ -338,10 +338,10 @@ export default function Ingredients() {
               position: 'sticky',
               top: 0,
               zIndex: 6,
-              marginTop: 'calc(-16px - env(safe-area-inset-top))',
+              marginTop: 'calc(-16px - var(--safe-top))',
               marginLeft: -12,
               marginRight: -12,
-              padding: 'calc(10px + env(safe-area-inset-top)) 12px 10px',
+              padding: 'calc(10px + var(--safe-top)) 12px 10px',
             }}
           >
             <Input.Search
@@ -359,7 +359,7 @@ export default function Ingredients() {
                 flexShrink: 0,
                 position: 'sticky',
                 // 顶部让出吸顶搜索栏的高度（36 高 + 上下各 10 内边距），否则会被搜索栏盖住
-                top: 'calc(56px + env(safe-area-inset-top))',
+                top: 'calc(56px + var(--safe-top))',
                 zIndex: 5,
                 borderRadius: 10,
                 overflow: 'hidden',
@@ -840,7 +840,7 @@ export default function Ingredients() {
             overflowY: 'auto',
             borderBottomLeftRadius: 16,
             borderBottomRightRadius: 16,
-            padding: 'calc(14px + env(safe-area-inset-top)) 16px 20px',
+            padding: 'calc(14px + var(--safe-top)) 16px 20px',
             background: '#fff',
           }}
         >

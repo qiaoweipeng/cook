@@ -1,4 +1,14 @@
 html,
+:root {
+  /*
+    顶部安全区（状态栏高度）。
+    index.html 里状态栏用的是 default，网页从状态栏下方开始渲染，
+    所以这里通常是 0；保留变量是为了个别浏览器（全屏、刘海）仍有安全区时能自动跟上。
+    页面里统一用 var(--safe-top)，不要再直接写 env(safe-area-inset-top)。
+  */
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
 body,
 #root {
   margin: 0;
@@ -146,7 +156,7 @@ a {
   吸顶筛选栏整体下移，所以这里也要把安全区加回去，否则面板会偏上。
 */
 .adm-dropdown-popup {
-  top: calc(84px + env(safe-area-inset-top)) !important;
+  top: calc(84px + var(--safe-top)) !important;
 }
 
 /* 移动端食材库侧边导航（antd-mobile SideBar）：条目收紧 + 主题橙已在组件内联变量设置 */

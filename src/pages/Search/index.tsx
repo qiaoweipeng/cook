@@ -144,10 +144,10 @@ export default function Search() {
             不抵消 Content 的上下内边距的话，吸顶后这一条会钻进状态栏被压住
             （PWA 独立运行时状态栏是透明的，尤其明显）。
           */
-          marginTop: isMobile ? 'calc(-16px - env(safe-area-inset-top))' : undefined,
+          marginTop: isMobile ? 'calc(-16px - var(--safe-top))' : undefined,
           marginLeft: isMobile ? -12 : undefined,
           marginRight: isMobile ? -12 : undefined,
-          padding: isMobile ? 'calc(10px + env(safe-area-inset-top)) 12px 12px' : '10px 0 12px',
+          padding: isMobile ? 'calc(10px + var(--safe-top)) 12px 12px' : '10px 0 12px',
           background: isMobile ? 'rgba(250, 247, 242, 0.92)' : 'transparent',
           backdropFilter: isMobile ? 'blur(12px)' : undefined,
           WebkitBackdropFilter: isMobile ? 'blur(12px)' : undefined,

@@ -101,7 +101,7 @@ export default function PwaUpdate() {
     <div
       style={{
         position: 'fixed',
-        top: 'calc(8px + env(safe-area-inset-top))',
+        top: 'calc(8px + var(--safe-top))',
         left: 12,
         right: 12,
         zIndex: 2000,

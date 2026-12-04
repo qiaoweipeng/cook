@@ -317,8 +317,8 @@ export default function DishDetail() {
               position: 'sticky',
               top: 0,
               zIndex: 20,
-              marginTop: 'calc(-24px - env(safe-area-inset-top))',
-              paddingTop: 'calc(8px + env(safe-area-inset-top))',
+              marginTop: 'calc(-24px - var(--safe-top))',
+              paddingTop: 'calc(8px + var(--safe-top))',
               borderLeft: 'none',
               borderRight: 'none',
               borderTop: 'none',
@@ -848,7 +848,7 @@ export default function DishDetail() {
               overflowY: 'auto',
               borderBottomLeftRadius: 16,
               borderBottomRightRadius: 16,
-              padding: 'calc(14px + env(safe-area-inset-top)) 16px 20px',
+              padding: 'calc(14px + var(--safe-top)) 16px 20px',
               background: '#fff',
             }}
           >

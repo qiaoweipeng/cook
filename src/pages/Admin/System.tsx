@@ -31,6 +31,7 @@ import {
 import { getCloudHost, pgCount } from "@/lib/supabase";
 import { listLoginLogs, type LoginLogRow } from "@/lib/clientInfo";
 import { listOpLogs, type OpLogRow } from "@/lib/opLog";
+import { listErrorLogs, type ErrorLogRow } from "@/lib/errorLog";
 import { cloudList } from "@/lib/cloudSync";
 import { seedDishes } from "@/data/seedDishes";
 import { seedIngredients } from "@/data/seedIngredients";
@@ -55,6 +56,7 @@ const TABLES: Array<{ name: string; label: string }> = [
   { name: "family_menu_audit", label: "家庭菜单历史" },
   { name: "login_logs", label: "登录日志" },
   { name: "op_logs", label: "操作日志" },
+  { name: "error_logs", label: "错误日志" },
 ];
 
 const fmtTime = (iso: string) =>
@@ -68,6 +70,8 @@ export default function AdminSystem() {
   const [logsLoading, setLogsLoading] = useState(false);
   const [opLogs, setOpLogs] = useState<OpLogRow[]>([]);
   const [opLogsLoading, setOpLogsLoading] = useState(false);
+  const [errLogs, setErrLogs] = useState<ErrorLogRow[]>([]);
+  const [errLogsLoading, setErrLogsLoading] = useState(false);
   const [cacheUsage, setCacheUsage] = useState<string>("—");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -203,7 +207,7 @@ export default function AdminSystem() {
 
   const refreshAll = async () => {
     setRefreshing(true);
-    await Promise.all([loadStatus(), loadLogs(), loadOpLogs()]);
+    await Promise.all([loadStatus(), loadLogs(), loadOpLogs(), loadErrorLogs()]);
     setRefreshing(false);
   };
 
@@ -215,6 +219,17 @@ export default function AdminSystem() {
       // op_logs 表可能没建
     } finally {
       setOpLogsLoading(false);
+    }
+  };
+
+  const loadErrorLogs = async () => {
+    setErrLogsLoading(true);
+    try {
+      setErrLogs(await listErrorLogs(100));
+    } catch {
+      // error_logs 表可能没建
+    } finally {
+      setErrLogsLoading(false);
     }
   };
 
@@ -621,6 +636,118 @@ export default function AdminSystem() {
                         ellipsis: true,
                       },
                       { title: "详情", dataIndex: "detail", ellipsis: true },
+                    ]}
+                  />
+                </Card>
+              </>
+            ),
+          },
+          {
+            key: "errorLogs",
+            label: "错误日志",
+            children: (
+              <>
+                {/* 错误日志 */}
+                <Card
+                  title="错误日志（最近 100 条）"
+                  style={{ marginBottom: 16 }}
+                  extra={
+                    <Button
+                      size="small"
+                      icon={<ReloadOutlined />}
+                      loading={errLogsLoading}
+                      onClick={loadErrorLogs}
+                    >
+                      刷新
+                    </Button>
+                  }
+                >
+                  <Table<ErrorLogRow>
+                    rowKey="id"
+                    size="small"
+                    loading={errLogsLoading}
+                    dataSource={errLogs}
+                    pagination={{ pageSize: 10, showSizeChanger: false }}
+                    locale={{ emptyText: "暂无错误（需先建 error_logs 表）" }}
+                    expandable={{
+                      expandedRowRender: (r) => (
+                        <div style={{ padding: "8px 16px" }}>
+                          {r.stack && (
+                            <div style={{ marginBottom: 12 }}>
+                              <Text type="secondary" style={{ fontSize: 12 }}>调用栈：</Text>
+                              <pre style={{ background: "#f5f5f5", padding: 8, borderRadius: 4, margin: "4px 0 0", whiteSpace: "pre-wrap", wordBreak: "break-all", fontSize: 12 }}>
+                                {r.stack}
+                              </pre>
+                            </div>
+                          )}
+                          {r.url && (
+                            <div style={{ marginBottom: 8 }}>
+                              <Text type="secondary" style={{ fontSize: 12 }}>页面：</Text>
+                              <code style={{ fontSize: 12 }}>{r.url}</code>
+                            </div>
+                          )}
+                          {r.extra && Object.keys(r.extra).length > 0 && (
+                            <div>
+                              <Text type="secondary" style={{ fontSize: 12 }}>额外上下文：</Text>
+                              <pre style={{ background: "#f5f5f5", padding: 8, borderRadius: 4, margin: "4px 0 0", whiteSpace: "pre-wrap", wordBreak: "break-all", fontSize: 12 }}>
+                                {JSON.stringify(r.extra, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      ),
+                      rowExpandable: (r) => Boolean(r.stack || r.extra),
+                    }}
+                    columns={[
+                      {
+                        title: "时间",
+                        dataIndex: "created_at",
+                        width: 165,
+                        render: fmtTime,
+                      },
+                      {
+                        title: "类型",
+                        dataIndex: "type",
+                        width: 130,
+                        render: (v: string) => {
+                          const colorMap: Record<string, string> = {
+                            js_error: "red",
+                            promise_rejection: "orange",
+                            react_error: "magenta",
+                            network: "blue",
+                            manual: "default",
+                          };
+                          const labelMap: Record<string, string> = {
+                            js_error: "JS 异常",
+                            promise_rejection: "Promise 拒绝",
+                            react_error: "React 崩溃",
+                            network: "网络",
+                            manual: "手动",
+                          };
+                          return <Tag color={colorMap[v] ?? "default"}>{labelMap[v] ?? v}</Tag>;
+                        },
+                      },
+                      {
+                        title: "错误信息",
+                        dataIndex: "message",
+                        ellipsis: true,
+                        render: (v: string) => (
+                          <code style={{ fontSize: 12, color: "#cf1322" }}>{v}</code>
+                        ),
+                      },
+                      {
+                        title: "用户",
+                        dataIndex: "uid",
+                        width: 110,
+                        render: (v: string | null) =>
+                          v ? <code style={{ fontSize: 12 }}>{v}</code> : <Text type="secondary">未登录</Text>,
+                      },
+                      {
+                        title: "版本",
+                        dataIndex: "app_version",
+                        width: 90,
+                        render: (v: string) => (v && v !== "dev" ? `#${v.slice(0, 7)}` : <Text type="secondary">{v}</Text>),
+                      },
                     ]}
                   />
                 </Card>

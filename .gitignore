@@ -42,6 +42,3 @@ backups/
 
 # Local Netlify folder
 .netlify
-
-# 工具生成的临时分享包
-.trae-html-share-packages/

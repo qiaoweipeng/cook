@@ -198,6 +198,21 @@ create table if not exists public.op_logs (
 );
 create index if not exists idx_op_logs_created_at on public.op_logs(created_at desc);
 
+-- 错误日志：前端未捕获的 JS 异常、Promise 拒绝、React 渲染错误、网络失败、手动上报
+create table if not exists public.error_logs (
+  id            text primary key,
+  uid           text,
+  type          text,            -- js_error / promise_rejection / react_error / network / manual
+  message       text,
+  stack         text,
+  url           text,            -- 出错时的页面路径
+  user_agent    text,
+  app_version   text,            -- 构建提交号，便于定位是哪个版本出的问题
+  extra         jsonb,           -- 额外上下文（如请求参数、store 状态快照）
+  created_at    timestamptz default now()
+);
+create index if not exists idx_error_logs_created_at on public.error_logs(created_at desc);
+
 -- ============================================================================
 -- RLS：启用并给 anon / authenticated 全开（与个人项目此前的策略一致）
 -- ============================================================================
@@ -209,7 +224,7 @@ begin
     select unnest(array[
       'users','dishes','dish_tags','dish_ingredients','dish_steps','ingredients',
       'shopping_lists','weekly_menus','families','family_members',
-      'family_invites','family_menu_audit','login_logs','op_logs'
+      'family_invites','family_menu_audit','login_logs','op_logs','error_logs'
     ])
   loop
     execute format('alter table public.%I enable row level security', t);
